@@ -48,31 +48,27 @@ exports.onAlertEvent = onDocumentCreated(
 
     const db = (evtData.db || 0).toFixed(0);
 
+    const title = 'Baby needs you!';
+    const body = `Loud sound detected (${db} dB)`;
+
+    // Android gets a DATA-ONLY message: the app renders the alert itself
+    // (NotificationService.showAlert on alert_channel_v2). A `notification`
+    // block would make Android post its own extra copy that the app can't
+    // dedupe or cancel, so alerts stacked up and survived STOP.
     const message = {
       token,
-      notification: {
-        title: 'Baby needs you!',
-        body: `Loud sound detected (${db} dB)`,
-      },
       data: {
         type: 'alert',
         pairId,
         // Dedupe key shared with the Parent's Firestore backup listener.
         eventId,
         db: String(evtData.db || 0),
+        title,
+        body,
       },
       android: {
         priority: 'high',
         ttl: 60_000,
-        notification: {
-          // Must match NotificationService.alertChannelKey in the Flutter app.
-          channelId: 'alert_channel_v2',
-          // Resolves to android/app/src/main/res/raw/baby_alert.mp3.
-          sound: 'baby_alert',
-          // Intentionally no `tag`: tag would coalesce successive alerts and
-          // suppress the sound re-play on most Android skins. We want each
-          // event to fire a fresh notification so the chime plays again.
-        },
       },
       apns: {
         headers: {
@@ -81,6 +77,7 @@ exports.onAlertEvent = onDocumentCreated(
         },
         payload: {
           aps: {
+            alert: { title, body },
             // iOS expects the bundled filename including extension.
             sound: { name: 'baby_alert.caf', critical: 1, volume: 1.0 },
             'interruption-level': 'critical',

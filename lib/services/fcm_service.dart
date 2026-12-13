@@ -18,8 +18,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final eventId = message.data['eventId'];
     if (eventId is String) AlertDedupService.reportFromBackgroundIsolate(eventId);
     await NotificationService.instance.showAlert(
-      title: message.notification?.title ?? 'Baby needs you!',
-      body: message.notification?.body ?? 'Loud sound detected in the nursery',
+      title: message.data['title'] ?? message.notification?.title ?? 'Baby needs you!',
+      body: message.data['body'] ?? message.notification?.body ?? 'Loud sound detected in the nursery',
     );
   }
 }
@@ -54,8 +54,8 @@ class FcmService {
           return; // Firestore backup already rang for this event.
         }
         await NotificationService.instance.showAlert(
-          title: message.notification?.title ?? 'Baby needs you!',
-          body: message.notification?.body ?? 'Loud sound detected in the nursery',
+          title: message.data['title'] ?? message.notification?.title ?? 'Baby needs you!',
+          body: message.data['body'] ?? message.notification?.body ?? 'Loud sound detected in the nursery',
         );
       }
     });

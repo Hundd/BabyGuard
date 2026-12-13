@@ -78,7 +78,7 @@ Two `AwesomeNotifications` channels in [lib/services/notification_service.dart](
 
 ### Cloud Function contract
 
-Baby writes `pairs/{pairId}/events/{eventId}` → [functions/index.js](functions/index.js):`onAlertEvent` reads `pairs/{pairId}.parentToken` → sends FCM with `data.type = "alert"`. The `firebaseMessagingBackgroundHandler` on Parent renders the local notification with `channelKey: alert_channel`. Modifying any of: the events subcollection path, the `data.type` value, or the channel key, breaks the chain across three files.
+Baby writes `pairs/{pairId}/events/{eventId}` → [functions/index.js](functions/index.js):`onAlertEvent` reads `pairs/{pairId}.parentToken` → sends a data-only FCM (Android) with `data.type = "alert"`. The `firebaseMessagingBackgroundHandler` on Parent renders the local notification with `channelKey: alert_channel`. Modifying any of: the events subcollection path, the `data.type` value, or the channel key, breaks the chain across three files.
 
 The function skips events older than 2 min (`MAX_EVENT_AGE_MS`) so a backlog replayed after an outage doesn't ring the Parent. It also sends `data.eventId`, the dedupe key for the **Firestore backup path**: while the Parent app is alive, [lib/providers/alert_backup_provider.dart](lib/providers/alert_backup_provider.dart) watches the events subcollection and rings locally if FCM hasn't claimed the event within 5 s. All three ring paths (FCM foreground, FCM background isolate via `IsolateNameServer`, Firestore backup) go through `AlertDedupService.claim`. Added after the Cloud Function silently stopped (expired GCP free trial → billing disabled → Cloud Run 503) while the UI still showed "connected".
 
