@@ -32,6 +32,11 @@ final firestoreAlertBackupProvider = Provider.autoDispose<void>((ref) {
 
   final timers = <Timer>{};
   var disposed = false;
+  // The first snapshot replays the latest events, which FCM most likely
+  // already rang for before this process started (the dedupe set is
+  // in-memory and lost on restart). Only react to events written after the
+  // listener attached; the margin absorbs phone-vs-server clock skew.
+  final listeningSince = DateTime.now().subtract(const Duration(seconds: 5));
 
   final sub = FirebaseService.instance
       .events(pairId)
@@ -43,9 +48,10 @@ final firestoreAlertBackupProvider = Provider.autoDispose<void>((ref) {
       if (change.type != DocumentChangeType.added) continue;
       final data = change.doc.data();
       final at = data?['at'];
-      if (at is Timestamp &&
-          DateTime.now().difference(at.toDate()).abs() > _kMaxEventAge) {
-        continue;
+      if (at is Timestamp) {
+        final atTime = at.toDate();
+        if (atTime.isBefore(listeningSince)) continue;
+        if (DateTime.now().difference(atTime).abs() > _kMaxEventAge) continue;
       }
       final eventId = change.doc.id;
       final db = (data?['db'] as num?)?.toDouble() ?? 0;
