@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../firebase_options.dart';
+import 'alert_dedup_service.dart';
 import 'notification_service.dart';
 
 /// Top-level FCM background handler. Must be a top-level (not class) function
@@ -12,6 +13,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await NotificationService.instance.init();
 
   if (message.data['type'] == 'alert') {
+    // Tell the main isolate (if alive) so the Firestore backup doesn't ring
+    // for the same event a few seconds later.
+    final eventId = message.data['eventId'];
+    if (eventId is String) AlertDedupService.reportFromBackgroundIsolate(eventId);
     await NotificationService.instance.showAlert(
       title: message.notification?.title ?? 'Baby needs you!',
       body: message.notification?.body ?? 'Loud sound detected in the nursery',
@@ -44,6 +49,10 @@ class FcmService {
   void listenForeground() {
     FirebaseMessaging.onMessage.listen((message) async {
       if (message.data['type'] == 'alert') {
+        final eventId = message.data['eventId'];
+        if (eventId is String && !AlertDedupService.instance.claim(eventId)) {
+          return; // Firestore backup already rang for this event.
+        }
         await NotificationService.instance.showAlert(
           title: message.notification?.title ?? 'Baby needs you!',
           body: message.notification?.body ?? 'Loud sound detected in the nursery',

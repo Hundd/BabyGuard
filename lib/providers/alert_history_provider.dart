@@ -1,5 +1,6 @@
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../services/alert_dedup_service.dart';
 
 /// In-memory list of alert timestamps for the current Parent session.
 /// Cleared whenever the app process restarts — not persisted.
@@ -17,10 +18,8 @@ final alertHistoryProvider =
     StateNotifierProvider<AlertHistoryNotifier, List<DateTime>>(
         (ref) => AlertHistoryNotifier());
 
-/// Foreground-only stream of alert FCM messages. Mirrors the type filter in
-/// [FcmService.listenForeground]; subscribing here is additive — FCM supports
-/// multiple `onMessage` listeners.
-final foregroundAlertStreamProvider = StreamProvider<RemoteMessage>(
-  (ref) =>
-      FirebaseMessaging.onMessage.where((m) => m.data['type'] == 'alert'),
+/// One event per unique alert that rang on this device, whichever path
+/// delivered it (FCM foreground, FCM background isolate, Firestore backup).
+final alertClaimsProvider = StreamProvider<String>(
+  (ref) => AlertDedupService.instance.claims,
 );

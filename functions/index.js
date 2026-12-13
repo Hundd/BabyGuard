@@ -13,12 +13,22 @@ const { getMessaging } = require('firebase-admin/messaging');
 
 initializeApp();
 
+const MAX_EVENT_AGE_MS = 2 * 60 * 1000;
+
 exports.onAlertEvent = onDocumentCreated(
   'pairs/{pairId}/events/{eventId}',
   async (event) => {
-    const { pairId } = event.params;
+    const { pairId, eventId } = event.params;
     const evtData = event.data && event.data.data();
     if (!evtData) return;
+
+    // After an outage (e.g. billing disabled) Eventarc redelivers the whole
+    // backlog at once — don't ring the Parent for alerts that are long over.
+    const at = evtData.at && evtData.at.toMillis ? evtData.at.toMillis() : null;
+    if (at && Date.now() - at > MAX_EVENT_AGE_MS) {
+      console.log(`skipping stale event for pair ${pairId} (${Math.round((Date.now() - at) / 1000)} s old)`);
+      return;
+    }
 
     const pairSnap = await getFirestore().collection('pairs').doc(pairId).get();
     if (!pairSnap.exists) {
@@ -47,6 +57,8 @@ exports.onAlertEvent = onDocumentCreated(
       data: {
         type: 'alert',
         pairId,
+        // Dedupe key shared with the Parent's Firestore backup listener.
+        eventId,
         db: String(evtData.db || 0),
       },
       android: {
@@ -82,7 +94,9 @@ exports.onAlertEvent = onDocumentCreated(
       const id = await getMessaging().send(message);
       console.log(`sent alert ${id} to pair ${pairId}`);
     } catch (err) {
-      console.error('FCM send failed', err);
+      // `messaging/registration-token-not-registered` means parentToken is
+      // stale — the Parent app re-syncs it on next launch.
+      console.error(`FCM send failed for pair ${pairId}: ${err.code}`, err);
     }
   }
 );

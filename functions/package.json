@@ -1,7 +1,7 @@
 {
   "name": "babyguard-functions",
   "description": "Cloud Functions for BabyGuard - fans out FCM alerts.",
-  "engines": { "node": "20" },
+  "engines": { "node": "22" },
   "main": "index.js",
   "scripts": {
     "serve": "firebase emulators:start --only functions",

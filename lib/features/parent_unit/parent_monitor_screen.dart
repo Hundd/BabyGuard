@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
+import '../../providers/alert_backup_provider.dart';
 import '../../providers/alert_history_provider.dart';
 import '../../providers/pairing_provider.dart';
 import '../../services/pairing_service.dart';
@@ -32,8 +32,10 @@ class ParentMonitorScreen extends ConsumerWidget {
     final pairId = pairing.pairId;
     final history = ref.watch(alertHistoryProvider);
 
-    ref.listen<AsyncValue<RemoteMessage>>(foregroundAlertStreamProvider,
-        (_, next) {
+    // Keeps the Firestore backup listener alive while this screen exists.
+    ref.watch(firestoreAlertBackupProvider);
+
+    ref.listen<AsyncValue<String>>(alertClaimsProvider, (_, next) {
       next.whenData((_) => ref.read(alertHistoryProvider.notifier).add());
     });
 
@@ -47,53 +49,54 @@ class ParentMonitorScreen extends ConsumerWidget {
             onPressed: () => Navigator.of(context).pushNamed('/settings'),
           ),
         ],
-        body: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 16),
-              Center(
-                child: muted
-                    ? StatusPill.warning('Alerts paused')
-                    : _statusPillFor(babyState),
-              ),
-              const SizedBox(height: 24),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    children: [
-                      _StatusIcon(state: muted ? _BabyState.notConnected : babyState),
-                      const SizedBox(height: 16),
+        // Status + pause stay pinned at the top; the alert history fills the
+        // remaining height and scrolls on its own.
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 16),
+            Center(
+              child: muted
+                  ? StatusPill.warning('Alerts paused')
+                  : _statusPillFor(babyState),
+            ),
+            const SizedBox(height: 24),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    _StatusIcon(state: muted ? _BabyState.notConnected : babyState),
+                    const SizedBox(height: 16),
+                    Text(
+                      muted ? 'Alerts are paused on this device.' : _headlineFor(babyState),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    if (pairId != null)
                       Text(
-                        muted ? 'Alerts are paused on this device.' : _headlineFor(babyState),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        'Pair code: $pairId',
+                        style: const TextStyle(
+                            color: AppColors.textSecondary, letterSpacing: 2),
                       ),
-                      const SizedBox(height: 8),
-                      if (pairId != null)
-                        Text(
-                          'Pair code: $pairId',
-                          style: const TextStyle(
-                              color: AppColors.textSecondary, letterSpacing: 2),
-                        ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Keep this app installed and notifications enabled — '
-                        'alerts will wake your phone with a loud sound and full-screen prompt.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                      ),
-                    ],
-                  ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Keep this app installed and notifications enabled — '
+                      'alerts will wake your phone with a loud sound and full-screen prompt.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
-              if (history.isNotEmpty) _AlertHistoryCard(history: history),
-              if (history.isNotEmpty) const SizedBox(height: 16),
-              if (pairId != null) _PauseCard(pairId: pairId, muted: muted),
-            ],
-          ),
+            ),
+            const SizedBox(height: 16),
+            if (pairId != null) _PauseCard(pairId: pairId, muted: muted),
+            const SizedBox(height: 16),
+            if (history.isNotEmpty)
+              Expanded(child: _AlertHistoryCard(history: history)),
+          ],
         ),
       ),
     );
@@ -138,6 +141,7 @@ class ParentMonitorScreen extends ConsumerWidget {
 }
 
 /// In-session list of foreground-received alerts. Hidden when empty.
+/// Fills whatever height it's given; the list scrolls inside the card.
 class _AlertHistoryCard extends StatelessWidget {
   final List<DateTime> history;
 
@@ -147,38 +151,46 @@ class _AlertHistoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Recent alerts',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Text(
+              'Recent alerts (${history.length})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 8),
-            for (final ts in history)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.notifications_active_outlined,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${_relative(now, ts)} · ${DateFormat.jm().format(ts)}',
-                        style: const TextStyle(fontSize: 14),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              itemCount: history.length,
+              itemBuilder: (context, i) {
+                final ts = history[i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.notifications_active_outlined,
+                        color: AppColors.primary,
+                        size: 20,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '${_relative(now, ts)} · ${DateFormat.jm().format(ts)}',
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
