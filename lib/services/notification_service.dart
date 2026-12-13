@@ -15,7 +15,6 @@ class NotificationService {
   // devices unless we use a new key.
   static const String alertChannelKey = 'alert_channel_v2';
   static const String foregroundChannelKey = 'foreground_channel';
-  static const int alertNotificationId = 4242;
 
   Future<void> init() async {
     await AwesomeNotifications().initialize(
@@ -77,6 +76,11 @@ class NotificationService {
     // NotificationCategory.Alarm is intentionally NOT set: it would make
     // Android loop the sound until dismissed, which removes our slider's
     // effect.
+    //
+    // Clear any earlier alert first so only ONE alert notification (and one
+    // full-screen intent) is ever showing — otherwise a burst of events stacks
+    // several of them and the Parent has to dismiss each one.
+    await AwesomeNotifications().cancelNotificationsByChannelKey(alertChannelKey);
     final id = DateTime.now().millisecondsSinceEpoch.remainder(2147483647);
     await AwesomeNotifications().createNotification(
       content: NotificationContent(
@@ -104,7 +108,9 @@ class NotificationService {
     );
   }
 
+  /// Clears every alert notification. Alerts use unique ids (see [showAlert]),
+  /// so cancelling a single fixed id would leave them all in place.
   Future<void> cancelAlert() async {
-    await AwesomeNotifications().cancel(alertNotificationId);
+    await AwesomeNotifications().cancelNotificationsByChannelKey(alertChannelKey);
   }
 }

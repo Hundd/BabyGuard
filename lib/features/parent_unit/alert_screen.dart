@@ -14,6 +14,11 @@ import '../../widgets/big_button.dart';
 class AlertScreen extends StatefulWidget {
   const AlertScreen({super.key});
 
+  /// True while an AlertScreen is mounted. Every alert notification tap /
+  /// full-screen launch routes here, so without this guard a burst of alerts
+  /// stacks several screens and STOP has to be tapped once per screen.
+  static bool isOpen = false;
+
   @override
   State<AlertScreen> createState() => _AlertScreenState();
 }
@@ -25,6 +30,7 @@ class _AlertScreenState extends State<AlertScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
+    AlertScreen.isOpen = true;
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
@@ -50,6 +56,7 @@ class _AlertScreenState extends State<AlertScreen> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    AlertScreen.isOpen = false;
     _vibrationTimer?.cancel();
     Vibration.cancel();
     _pulse.dispose();
